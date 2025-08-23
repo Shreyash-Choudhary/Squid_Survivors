@@ -1,20 +1,55 @@
 import { useState } from "react";
 import { useNavigate } from "react-router-dom";
+import Tesseract from "tesseract.js";
 import { Upload, Camera, FileText, Sparkles, Shield, Users, Heart } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 
 const Home = () => {
   const [isDragOver, setIsDragOver] = useState(false);
+  const [loading, setLoading] = useState(false);
+  const [progress, setProgress] = useState(0);
   const navigate = useNavigate();
 
-  const handleFileUpload = (event: React.ChangeEvent<HTMLInputElement>) => {
+  const handleFileUpload = async (event: React.ChangeEvent<HTMLInputElement>) => {
     const files = event.target.files;
-    if (files && files.length > 0) {
-      // Process the uploaded file here
-      console.log("File uploaded:", files[0]);
-      // Navigate to results page
-      navigate("/results");
+    if (!files || files.length === 0) return;
+
+    const file = files[0];
+    setLoading(true);
+    setProgress(0);
+
+    try {
+      // Run OCR
+      const { data: { text } } = await Tesseract.recognize(file, "eng", {
+        logger: (m) => {
+          if (m.status === "recognizing text") setProgress(Math.round(m.progress * 100));
+        },
+      });
+
+      console.log("Extracted text:", text);
+
+      // Send OCR text to backend
+      const res = await fetch("http://localhost:8080/api/ocr", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ text }),
+      });
+
+      const data = await res.json();
+      console.log("Backend response:", data);
+
+      if (data.success && data.prescription) {
+        // Redirect to Results with prescription data
+        navigate("/results", { state: { prescription: data.prescription } });
+      } else {
+        alert("Failed to create prescription. Check server logs.");
+      }
+    } catch (err) {
+      console.error("OCR or save failed:", err);
+      alert("Error processing file. See console for details.");
+    } finally {
+      setLoading(false);
     }
   };
 
@@ -33,32 +68,15 @@ const Home = () => {
     setIsDragOver(false);
     const files = event.dataTransfer.files;
     if (files && files.length > 0) {
-      console.log("File dropped:", files[0]);
-      navigate("/results");
+      handleFileUpload({ target: { files } } as React.ChangeEvent<HTMLInputElement>);
     }
   };
 
   const features = [
-    {
-      icon: FileText,
-      title: "Plain Language Explanations",
-      description: "Complex medical terms translated into simple, understandable language"
-    },
-    {
-      icon: Shield,
-      title: "Safety First",
-      description: "Get warnings about drug interactions, pregnancy safety, and side effects"
-    },
-    {
-      icon: Users,
-      title: "Family Care",
-      description: "Manage medications for elderly parents and children with family mode"
-    },
-    {
-      icon: Heart,
-      title: "Personalized Care",
-      description: "Tailored advice based on your health profile and dietary needs"
-    }
+    { icon: FileText, title: "Plain Language Explanations", description: "Complex medical terms translated into simple, understandable language" },
+    { icon: Shield, title: "Safety First", description: "Get warnings about drug interactions, pregnancy safety, and side effects" },
+    { icon: Users, title: "Family Care", description: "Manage medications for elderly parents and children with family mode" },
+    { icon: Heart, title: "Personalized Care", description: "Tailored advice based on your health profile and dietary needs" }
   ];
 
   return (
@@ -70,14 +88,11 @@ const Home = () => {
             <Sparkles className="h-12 w-12 text-white" />
           </div>
         </div>
-        
         <h1 className="text-4xl md:text-6xl font-bold bg-gradient-to-r from-blue-600 to-green-600 bg-clip-text text-transparent">
           Decoding Doctor Speak
         </h1>
-        
         <p className="text-xl md:text-2xl text-gray-600 max-w-3xl mx-auto leading-relaxed">
-          Transform confusing medical prescriptions into clear, understandable guidance. 
-          Upload your prescription and get instant explanations in simple language.
+          Transform confusing medical prescriptions into clear, understandable guidance. Upload your prescription and get instant explanations in simple language.
         </p>
       </div>
 
@@ -90,13 +105,11 @@ const Home = () => {
           </CardDescription>
         </CardHeader>
         <CardContent className="space-y-6">
-          {/* File Upload Area */}
           <div
-            className={`relative border-2 border-dashed rounded-xl p-8 text-center transition-all ${
-              isDragOver 
-                ? "border-blue-400 bg-blue-100" 
-                : "border-blue-300 bg-white hover:border-blue-400 hover:bg-blue-50"
-            }`}
+            className={`relative border-2 border-dashed rounded-xl p-8 text-center transition-all ${isDragOver
+              ? "border-blue-400 bg-blue-100"
+              : "border-blue-300 bg-white hover:border-blue-400 hover:bg-blue-50"
+              }`}
             onDragOver={handleDragOver}
             onDragLeave={handleDragLeave}
             onDrop={handleDrop}
@@ -108,32 +121,27 @@ const Home = () => {
               className="absolute inset-0 w-full h-full opacity-0 cursor-pointer"
             />
             <Upload className="h-16 w-16 text-blue-400 mx-auto mb-4" />
-            <p className="text-lg font-semibold text-gray-700 mb-2">
-              Drop your prescription here
-            </p>
-            <p className="text-gray-500">
-              Supports PDF, images (JPG, PNG), and document files
-            </p>
+            <p className="text-lg font-semibold text-gray-700 mb-2">Drop your prescription here</p>
+            <p className="text-gray-500">Supports PDF, images (JPG, PNG), and document files</p>
+
+            {loading && <p className="mt-4 text-blue-600">Processing... {progress}%</p>}
           </div>
 
-          {/* Action Buttons */}
           <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-            <Button 
-              size="lg" 
+            <Button
+              size="lg"
               className="bg-blue-600 hover:bg-blue-700 text-white h-14"
-              onClick={() => document.querySelector('input[type="file"]')?.click()}
+              onClick={() => (document.querySelector('input[type="file"]') as HTMLInputElement)?.click()}
             >
-              <Upload className="h-5 w-5 mr-2" />
-              Choose File
+              <Upload className="h-5 w-5 mr-2" /> Choose File
             </Button>
-            <Button 
-              size="lg" 
-              variant="outline" 
+            <Button
+              size="lg"
+              variant="outline"
               className="border-blue-600 text-blue-600 hover:bg-blue-600 hover:text-white h-14"
               onClick={() => navigate("/pill-identifier")}
             >
-              <Camera className="h-5 w-5 mr-2" />
-              Scan Prescription
+              <Camera className="h-5 w-5 mr-2" /> Scan Prescription
             </Button>
           </div>
 
@@ -153,52 +161,13 @@ const Home = () => {
                 <div className="bg-gradient-to-r from-blue-500 to-green-500 w-16 h-16 rounded-full flex items-center justify-center mx-auto mb-4">
                   <Icon className="h-8 w-8 text-white" />
                 </div>
-                <h3 className="text-lg font-semibold text-gray-800 mb-2">
-                  {feature.title}
-                </h3>
-                <p className="text-gray-600 text-sm leading-relaxed">
-                  {feature.description}
-                </p>
+                <h3 className="text-lg font-semibold text-gray-800 mb-2">{feature.title}</h3>
+                <p className="text-gray-600 text-sm leading-relaxed">{feature.description}</p>
               </CardContent>
             </Card>
           );
         })}
       </div>
-
-      {/* Quick Access */}
-      <Card className="bg-gradient-to-r from-blue-600 to-green-600 text-white">
-        <CardContent className="p-8">
-          <div className="text-center space-y-4">
-            <h2 className="text-2xl font-bold">Need Help Now?</h2>
-            <p className="text-blue-100 text-lg">
-              Access our most popular features instantly
-            </p>
-            <div className="flex flex-wrap justify-center gap-4 mt-6">
-              <Button 
-                variant="secondary" 
-                onClick={() => navigate("/pill-identifier")}
-                className="bg-white text-blue-600 hover:bg-blue-50"
-              >
-                Identify Pill
-              </Button>
-              <Button 
-                variant="secondary" 
-                onClick={() => navigate("/dose-tracking")}
-                className="bg-white text-blue-600 hover:bg-blue-50"
-              >
-                Track Doses
-              </Button>
-              <Button 
-                variant="secondary" 
-                onClick={() => navigate("/safety-warnings")}
-                className="bg-white text-blue-600 hover:bg-blue-50"
-              >
-                Safety Check
-              </Button>
-            </div>
-          </div>
-        </CardContent>
-      </Card>
     </div>
   );
 };
