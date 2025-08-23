@@ -7,17 +7,39 @@ datasource db {
   url      = env("DATABASE_URL")
 }
 
+// Prescription model
 model Prescription {
   id         Int        @id @default(autoincrement())
   createdAt  DateTime   @default(now())
   medicines  Medicine[]
 }
 
+// Medicine model
 model Medicine {
   id              Int           @id @default(autoincrement())
   name            String
   dose            String
   frequency       String
+  doseTime        DateTime?     // optional: specific time of dose
+  dosePeriod      DosePeriod?   // ENUM for Morning/Afternoon/Evening/Night
   prescriptionId  Int
   prescription    Prescription  @relation(fields: [prescriptionId], references: [id])
+  doseTrackers    DoseTracker[]
+}
+
+// ENUM for dose periods
+enum DosePeriod {
+  Morning
+  Afternoon
+  Evening
+  Night
+}
+
+// DoseTracker model
+model DoseTracker {
+  id          Int       @id @default(autoincrement())
+  medicineId  Int
+  medicine    Medicine  @relation(fields: [medicineId], references: [id])
+  takenAt     DateTime  @default(now())
+  status      Boolean   @default(false)  // FALSE = not taken, TRUE = taken
 }
