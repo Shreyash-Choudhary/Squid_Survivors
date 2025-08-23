@@ -7,17 +7,10 @@ const router = Router();
 router.post("/", async (req, res) => {
     try {
         const { text } = req.body;
-
-        // Parse medicines
         const medicines = parseMedicines(text);
 
-        // Save prescription and medicines in DB
         const prescription = await prisma.prescription.create({
-            data: {
-                medicines: {
-                    create: medicines
-                }
-            },
+            data: { medicines: { create: medicines } },
             include: { medicines: true },
         });
 
